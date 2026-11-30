@@ -40,6 +40,15 @@ test_that("check functionality", {
   testthat::skip_on_cran()
 
   SW({
+  res <- remove_outliers(file, n.sigma = 20, window.mad = 5)
+  })
+  expect_s4_class(res, "SpatRaster")
+})
+
+test_that("snapshot tests", {
+  testthat::skip_on_cran()
+
+  SW({
   expect_snapshot(remove_outliers(file, n.sigma = 20, window.mad = 5,
                                   plot = FALSE))
   })

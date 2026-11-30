@@ -1,4 +1,4 @@
-# check functionality
+# snapshot tests
 
     Code
       remove_outliers(file, n.sigma = 20, window.mad = 5, plot = FALSE)
