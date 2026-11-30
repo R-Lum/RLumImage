@@ -53,7 +53,7 @@ plot_image_difference <- function(
 
   img_diff <- imgA - imgB
 
-  if (is.na(range)) {
+  if (any(is.na(range))) {
     # Get a reasonable upper limit for the image range ...
     diff_range <- get_signal_range(abs(img_diff),
                                 contains.outlier = TRUE,
