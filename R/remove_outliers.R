@@ -29,14 +29,11 @@
 #'
 #' @param obj 
 #' @param n.sigma 
-#' @param sigma.global 
-#' @param window.smooth 
-#' @param window.mad 
-#' 
-#' @param pixel.bleeding
-#' Assume that overexposed pixels 'bleed' into adjacent pixels. Thus, also these adjacent 
-#' pixel values are replaced with local median values. Only recommended for high-resolution
-#' images (`FALSE` by default). It is ignored if `pixel.bleeding = FALSE`.
+#' @param window.smooth
+#' Median filter window size in pixels; must be a single odd number.
+#' @param window.mad
+#' Window size in pixels for estimating the local noise sigma via MAD; must be
+#' a single odd number.
 #' 
 #' @param plot.process
 #' Whether to plot images which display intermediate steps in the outlier correction
@@ -63,17 +60,23 @@
 remove_outliers <- function(
     obj,
     n.sigma = 10, # clipping threshold in units of local noise standard deviation (sigma)
-    sigma.global = NA, # known noise in counts/pixel; NA = estimate locally (MAD filter)
     window.smooth = 5, # median filter window size (odd); should exceed CR track width
-    window.mad = 9, # Median Absolute Deviation (MAD) windows size for estimating local noise sigma
-    pixel.bleeding = FALSE,
+    window.mad = 7, # Median Absolute Deviation (MAD) windows size for estimating local noise sigma
     plot = FALSE,
     verbose = TRUE
 ){
- 
+  
+  if (length(window.smooth) != 1 || !is.numeric(window.smooth) ||
+      window.smooth < 1 || window.smooth != round(window.smooth) || window.smooth %% 2 == 0)
+    stop("[remove_outliers()]: 'window.smooth' must be a single positive odd integer (in pixels).")
+  if (length(window.mad) != 1 || !is.numeric(window.mad) ||
+      window.mad < 1 || window.mad != round(window.mad) || window.mad %% 2 == 0)
+    stop("[remove_outliers()]: 'window.mad' must be a single positive odd integer (in pixels).")
+  
   ## Changelog
   ## 2026-11-05, DM, Claude Sonnet 5.5: Original version
   ## 2026-11-27, DM: Migrated to RLumImage; added plots and small code improvements
+  ## 2026-11-30, DM: Removed 'sigma.global' and 'pixel.bleeding' options as these might cause more problems than help
   ## 
   ## ToDo
   ## - Improve performance! Potential approaches:
@@ -130,33 +133,25 @@ remove_outliers <- function(
       # as this the most computing heavy step and it should no change that 
       # much if only a few pixels are removed
       if (j == 1) {
-        if (is.na(sigma.global)) {
-          
-          # Median Absolute Deviation = MAD
-          # Local robust noise estimate: 1.4826 * MAD ~ sigma for Gaussian noise.
-          # Local, because photon noise grows with the signal; a single global
-          # sigma would flag bright grains as outliers.
-          absres    <- abs(resid)
-          sigma_map <- 1.4826 * terra::focal(absres, 
-                                             w = window.mad, 
-                                             fun = "median",
-                                             na.rm = TRUE, expand = TRUE)
-          
-          # Use the average noise as lower boundary to prevent misinterpreting
-          # too low 'n.sigma' values as sufficient just because some flat border
-          # areas were successfully cleaned
-          sigma_med <- median(terra::values(absres), na.rm = TRUE)
-          sigma_map <- max(sigma_map, sigma_med)
-          
-          # Remember sigma statistics and first map for later plotting
-          average_sigma <- c(average_sigma, 1.4826 * sigma_med)
-          if (plot && i == 1) plot_sigma_map <- sigma_map
-          
-        } else {
-          
-          # known noise: skip the expensive MAD filter
-          sigma_map <- sigma.global           
-        }
+        # Median Absolute Deviation = MAD
+        # Local robust noise estimate: 1.4826 * MAD ~ sigma for Gaussian noise.
+        # Local, because photon noise grows with the signal; a single global
+        # sigma would flag bright grains as outliers.
+        absres    <- abs(resid)
+        sigma_map <- 1.4826 * terra::focal(absres, 
+                                           w = window.mad, 
+                                           fun = "median",
+                                           na.rm = TRUE, expand = TRUE)
+        
+        # Use the average noise as lower boundary to prevent misinterpreting
+        # too low 'n.sigma' values as sufficient just because some flat border
+        # areas were successfully cleaned
+        sigma_med <- median(terra::values(absres), na.rm = TRUE)
+        sigma_map <- max(sigma_map, sigma_med)
+        
+        # Remember sigma statistics and first map for later plotting
+        average_sigma <- c(average_sigma, 1.4826 * sigma_med)
+        if (plot && i == 1) plot_sigma_map <- sigma_map
       }
       
       # Now use the noise map to detect the outliers
@@ -165,16 +160,6 @@ remove_outliers <- function(
       if (n_new == 0) break
       
       n_outliers <- n_outliers + n_new
-      
-      # Grow the detection (outlier edges "bleed") and replace flagged pixels.
-      # Pixels corrected in earlier iterations are kept (optional)
-      if (pixel.bleeding) {
-        new_outliers <- 0 < terra::focal(new_outliers, 
-                                         w = 3, # 3x3 window
-                                         fun = "max", 
-                                         na.rm = TRUE,
-                                         expand = TRUE)
-      }
       
       # Replace marked outlier pixels by local median
       img <- terra::ifel(new_outliers, med, img)
@@ -228,28 +213,20 @@ remove_outliers <- function(
                title = "Median map",
                label = paste("window.smooth =", window.smooth))
     
-    if (is.na(sigma.global)) 
-      plot_image(plot_sigma_map, 
-                 contains.outlier = FALSE,
-                 title = "Noise map",
-                 label = paste("window.mad =", window.mad))
-
+    plot_image(plot_sigma_map, 
+               contains.outlier = FALSE,
+               title = "Noise map",
+               label = paste("window.mad =", window.mad))
 
     # We could just plot the 'new_outliers' map but that might miss artefacts
     # caused by the non-MAD code. Thus, we calc a fresh difference map
-    label_txt <- paste("n.sigma =", n.sigma)
-    if(!is.na(sigma.global)) 
-      label_txt <- paste(label_txt, "| sigma.global =", sigma.global)
-    if(pixel.bleeding) 
-      label_txt <- paste(label_txt, "| pixel.bleeding = TRUE")
     plot_image_difference(plot_img_raw,
                           plot_img_corrected,
                           range = c(0, signal_range[2] - signal_range[1]),
                           cor.label = FALSE,
                           contains.outlier = TRUE,
-                          title = paste0("Signal outliers (n = ", plot_n_outliers, ")") ,
-                          label = label_txt)
-    
+                          title = "Signal outliers",
+                          label = paste0("n.sigma = ", n.sigma, " (n = ", plot_n_outliers, ")"))
     
     # Output image
     plot_image(plot_img_corrected, 
