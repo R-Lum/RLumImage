@@ -83,6 +83,8 @@ import_lexsyg_images <- function(
   ## 2026-10-11, MSG: added merge if >1 xsyg in folder
   ## 2026-11-05, MC: At first, try to take image file time stamps from TIFF meta data
   ## 2026-11-17, DM: Correct TIFF meta data file stamps for their offset before record start
+  ## 2026-12-02, MSG: Changing final boundary from info$startDate + last_duration to info$endDate kept last few TIFFs from being excluded;
+  ##                  updated time zone offset to allow for positive and negative corrections
 
 
   ### --------------- Input checks ------------------
@@ -101,10 +103,111 @@ import_lexsyg_images <- function(
 
   if (verbose) cat("Folder contains", length(tif_files), "TIFF files.\n\n")
 
+  
   ### --------------- Step 1 ------------------
+  
+  if (verbose) cat("#1 Read XSYG file and get sequence data ...")
+  
+  # Read lexsyg data
+  if (length(xsyg_file) > 1) {
+    #sort by time
+    xsyg_file <- xsyg_file[order(file.info(xsyg_file)$mtime)]
+  }
+  
+  lex <- unlist(lapply(xsyg_file, Luminescence::read_XSYG2R,
+                       fastForward = TRUE,
+                       verbose = FALSE,
+                       txtProgressBar = FALSE))
+  
+  if (length(xsyg_file) > 1) {
+    lex <- list(merge_RLum(lex))
+  }
+  
+  
+  # Get sequence information
+  warning.shown <- FALSE
+  record_table <- data.frame(NULL)
+  for (aliquot_no in seq_along(lex)) {
+    
+    no <- 1
+    for(record in lex[[aliquot_no]]@records)
+    {
+      info <- record@info
+      
+      if (isTRUE(info$detector == detector)) {
+        
+        start_time <- as.POSIXct(info$startDate, format = "%Y%m%d%H%M%S")
+        
+        # In LexStudio 2, TIFF file initialization happens BEFORE start of the record,
+        # thus, we need to set the start to an earlier data.
+        start_time <- start_time - as.numeric(info$offset)
+        
+        # We subtract an extra second in case there are small synchronisation errors
+        start_time <- start_time - 1
+        
+        # Extract the central emission wavelength from the filter, if available
+        wavelength <- suppressWarnings(as.numeric(sub(".*?(\\d+)\\s*nm.*", "\\1",
+                                                      info$detectionWindow,
+                                                      ignore.case = TRUE)))
+        if (length(wavelength) != 1) wavelength <- NA
+        
+        # get recordType for different LexStudio version
+        if (is.null(info$recordType) && "recordType" %in% slotNames(record)) {
+          record_type <- record@recordType
+          warning("XSYG meta data parsed to RLum object misses 'recordType' in info list. ",
+                  "Please check versions of the Luminescence R package and LexStudio.")
+        } else if (is.character(info$recordType)){
+          record_type <- info$recordType
+        } else {
+          stop("[import_lexsyg_images()] XSYG file does not contain any recordType information. ",
+               "Please check versions of the Luminescence R package and LexStudio.") # nocov
+        }
+        
+        #to get measurement temperature
+        stepID <- info[["parentID"]]
+        
+        #get heating record of the same step
+        vals <- sapply(lex[[aliquot_no]]@records,
+                       function(x) x@info[["parentID"]] == stepID &&
+                         isTRUE(x@info[["stimulator"]] == "heating element") &&
+                         isTRUE(x@curveType == "measured"))
+        Heating_record <- which(vals)
+        if (length(Heating_record) > 1) {
+          if (!warning.shown) {
+            warning("Multiple heating records found, keeping only the first. This can happen if the same XSYG file is provided twice.")
+            warning.shown <- TRUE
+          }
+          Heating_record <- Heating_record[1]
+        }
+        
+        #get maximum measured T of the same step
+        maxMeasuredT <- ifelse(length(Heating_record)==0, NA, round(max(lex[[aliquot_no]]@records[[Heating_record]]@data[,2])))
+        
+        
+        # Build a overview of the records for this aliquot
+        record_table <- rbind(record_table,
+                              data.frame(recordNumber = no,
+                                         time = start_time,
+                                         end = as.POSIXct(info$endDate, format = "%Y%m%d%H%M%S"),
+                                         type = record_type,
+                                         position = info$position,
+                                         duration = info$duration,
+                                         offset = info$offset,
+                                         interval = info$interval,
+                                         wavelength = wavelength,
+                                         maxMeasuredT = maxMeasuredT))
+      }
+      no <- no + 1
+    }
+  }
+  
+  if (verbose) cat("DONE\n   Found", nrow(record_table),"records in", length(lex), "aliquots, using a",
+                   detector, "as detector.\n\n")
+  
+  ### --------------- Step 2 ------------------
 
   if (verbose)
-    cat("#1 Find creation time of the TIFF files and sort them ...")
+    cat("#2 Find creation time of the TIFF files and sort them ...")
 
   # Read the TIFF files creation time
   file.times <- sapply(tif_files, function(file) {
@@ -141,121 +244,22 @@ import_lexsyg_images <- function(
   if (verbose) cat("DONE\n   Images were recorded between",
                    strftime(files$time[1]), "and", strftime(files$time[nrow(files)]), "\n\n")
 
-  ### --------------- Step 2 ------------------
-
-  if (verbose) cat("#2 Read XSYG file and get sequence data ...")
-
-  # Read lexsyg data
-  if (length(xsyg_file) > 1) {
-    #sort by time
-    xsyg_file <- xsyg_file[order(file.info(xsyg_file)$mtime)]
-  }
-
-  lex <- unlist(lapply(xsyg_file, Luminescence::read_XSYG2R,
-                       fastForward = TRUE,
-                       verbose = FALSE,
-                       txtProgressBar = FALSE))
-
-  if (length(xsyg_file) > 1) {
-    lex <- list(merge_RLum(lex))
-  }
-
-
-  # Get sequence information
-  warning.shown <- FALSE
-  record_table <- data.frame(NULL)
-  for (aliquot_no in seq_along(lex)) {
-
-    no <- 1
-    for(record in lex[[aliquot_no]]@records)
-    {
-      info <- record@info
-
-      if (isTRUE(info$detector == detector)) {
-
-        start_time <- as.POSIXct(info$startDate, format = "%Y%m%d%H%M%S")
-
-        # In LexStudio 2, TIFF file initialization happens BEFORE start of the record,
-        # thus, we need to set the start to an earlier data.
-        start_time <- start_time - as.numeric(info$offset)
-
-        # We subtract an extra second in case there are small synchronisation errors
-        start_time <- start_time - 1
-
-        # Extract the central emission wavelength from the filter, if available
-        wavelength <- suppressWarnings(as.numeric(sub(".*?(\\d+)\\s*nm.*", "\\1",
-                                     info$detectionWindow,
-                                     ignore.case = TRUE)))
-        if (length(wavelength) != 1) wavelength <- NA
-
-        # get recordType for different LexStudio version
-        if (is.null(info$recordType) && "recordType" %in% slotNames(record)) {
-          record_type <- record@recordType
-          warning("XSYG meta data parsed to RLum object misses 'recordType' in info list. ",
-                  "Please check versions of the Luminescence R package and LexStudio.")
-        } else if (is.character(info$recordType)){
-          record_type <- info$recordType
-        } else {
-          stop("[import_lexsyg_images()] XSYG file does not contain any recordType information. ",
-               "Please check versions of the Luminescence R package and LexStudio.") # nocov
-        }
-
-        #to get measurement temperature
-        stepID <- info[["parentID"]]
-
-        #get heating record of the same step
-        vals <- sapply(lex[[aliquot_no]]@records,
-                       function(x) x@info[["parentID"]] == stepID &&
-                                   isTRUE(x@info[["stimulator"]] == "heating element") &&
-                                   isTRUE(x@curveType == "measured"))
-        Heating_record <- which(vals)
-        if (length(Heating_record) > 1) {
-          if (!warning.shown) {
-            warning("Multiple heating records found, keeping only the first. This can happen if the same XSYG file is provided twice.")
-            warning.shown <- TRUE
-          }
-          Heating_record <- Heating_record[1]
-        }
-
-        #get maximum measured T of the same step
-        maxMeasuredT <- ifelse(length(Heating_record)==0, NA, round(max(lex[[aliquot_no]]@records[[Heating_record]]@data[,2])))
-
-
-        # Build a overview of the records for this aliquot
-        record_table <- rbind(record_table,
-                              data.frame(recordNumber = no,
-                                         time = start_time,
-                                         type = record_type,
-                                         position = info$position,
-                                         duration = info$duration,
-                                         offset = info$offset,
-                                         interval = info$interval,
-                                         wavelength = wavelength,
-                                         maxMeasuredT = maxMeasuredT))
-      }
-      no <- no + 1
-    }
-  }
-
-  if (verbose) cat("DONE\n   Found", nrow(record_table),"records in", length(lex), "aliquots, using a",
-                   detector, "as detector.\n\n")
 
   ### --------------- Step 3 ------------------
 
   if (verbose) cat("#3 Assign image files to sequence steps according to their time stamp ...")
 
-  #correct for time difference between measurement location and analysis location
-  # timezone_offset <- 3600*ifelse(is.na(country),
-  #                                round((abs(as.numeric(file.info(xsyg_file)$mtime)-
-  #                                             as.numeric((strptime( lex[[length(lex)]]@records[[length(lex[[length(lex)]]@records)]]@info[["endDate"]],
-  #                                                                   format = "%Y%m%d%H%M%S")))))/3600), #difference between xsyg and tif "change time", rounded to hours (time zone)
-  #                                get_time_difference(file=tif_files[1], city=city, country=country))
-
+  #correct for time difference between measurement location and analysis location (difference between xsyg and tif "change time", rounded to hours (time zone))
+   timezone_offset <- 3600*round(( as.numeric((strptime( lex[[length(lex)]]@records[[length(lex[[length(lex)]]@records)]]@info[["endDate"]],
+                                                                     format = "%Y%m%d%H%M%S"))) - 
+                                   as.numeric(file.info(xsyg_file[length(xsyg_file)])$mtime)
+                                    )/3600) 
+                                  
 
   # TODO(mcol): seems incorrect and breaks coverage
-  ## files$time <- files$time + timezone_offset
-  ## if (verbose && timezone_offset > 0)
-  ##   cat("\n   Corrected for time zone offset of", timezone_offset / 3600, "h...")
+   files$time <- files$time + timezone_offset
+   if (verbose && timezone_offset > 0)
+    cat("\n   Corrected for time zone offset of", timezone_offset / 3600, "h...")
 
   # Determine a sensible upper time bound for the *last* record, instead of
   # using Inf (which would greedily assign every later TIFF file to it).
@@ -267,7 +271,7 @@ import_lexsyg_images <- function(
     gaps <- diff(record_table$time)
     last_duration <- if (length(gaps) > 0) stats::median(gaps) else 0
   }
-  last_record_end <- record_table$time[nrow(record_table)] + last_duration
+  last_record_end <- record_table$end[nrow(record_table)] #record_table$time[nrow(record_table)] + last_duration
 
   # Now assign the xsyg infos to the file table
   file_i <- 1
