@@ -248,10 +248,11 @@ import_lexsyg_images <- function(
   if (verbose) cat("#3 Assign image files to sequence steps according to their time stamp ...")
 
   #correct for time difference between measurement location and analysis location (difference between xsyg and tif "change time", rounded to hours (time zone))
-  timezone_offset <- 3600*round(( as.numeric((strptime( lex[[length(lex)]]@records[[length(lex[[length(lex)]]@records)]]@info[["endDate"]],
-                                                        format = "%Y%m%d%H%M%S"))) - 
-                                    as.numeric(file.info(xsyg_file[length(xsyg_file)])$mtime)
-  )/3600) 
+  endDate <- strptime( lex[[length(lex)]]@records[[length(lex[[length(lex)]]@records)]]@info[["endDate"]],
+                                                        format = "%Y%m%d%H%M%S")
+  xsyg_SaveTime <- file.info(xsyg_file[length(xsyg_file)])$mtime
+  
+  timezone_offset <- 3600*round(( as.numeric(endDate - xsyg_SaveTime)  )/3600) 
   
   
 
