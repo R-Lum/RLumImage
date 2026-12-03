@@ -83,6 +83,8 @@ import_lexsyg_images <- function(
   ## 2026-10-11, MSG: added merge if >1 xsyg in folder
   ## 2026-11-05, MC: At first, try to take image file time stamps from TIFF meta data
   ## 2026-11-17, DM: Correct TIFF meta data file stamps for their offset before record start
+  ## 2026-12-03, MSG: Changing final boundary from info$startDate + last_duration to info$endDate kept last few TIFFs from being excluded;
+  ##                  updated time zone offset to allow for positive and negative corrections
 
 
   ### --------------- Input checks ------------------
@@ -120,7 +122,7 @@ import_lexsyg_images <- function(
       recorded_at <- min(info$ctime, info$mtime)
     }
 
-    recorded_at # + timezone_offset
+    recorded_at 
   }, USE.NAMES = FALSE)
 
   # Create file table with placeholders
@@ -225,6 +227,7 @@ import_lexsyg_images <- function(
         record_table <- rbind(record_table,
                               data.frame(recordNumber = no,
                                          time = start_time,
+                                         end = as.POSIXct(info$endDate, format = "%Y%m%d%H%M%S"),
                                          type = record_type,
                                          position = info$position,
                                          duration = info$duration,
@@ -244,30 +247,22 @@ import_lexsyg_images <- function(
 
   if (verbose) cat("#3 Assign image files to sequence steps according to their time stamp ...")
 
-  #correct for time difference between measurement location and analysis location
-  # timezone_offset <- 3600*ifelse(is.na(country),
-  #                                round((abs(as.numeric(file.info(xsyg_file)$mtime)-
-  #                                             as.numeric((strptime( lex[[length(lex)]]@records[[length(lex[[length(lex)]]@records)]]@info[["endDate"]],
-  #                                                                   format = "%Y%m%d%H%M%S")))))/3600), #difference between xsyg and tif "change time", rounded to hours (time zone)
-  #                                get_time_difference(file=tif_files[1], city=city, country=country))
+  #correct for time difference between measurement location and analysis location (difference between xsyg and tif "change time", rounded to hours (time zone))
+  timezone_offset <- 3600*round(( as.numeric((strptime( lex[[length(lex)]]@records[[length(lex[[length(lex)]]@records)]]@info[["endDate"]],
+                                                        format = "%Y%m%d%H%M%S"))) - 
+                                    as.numeric(file.info(xsyg_file[length(xsyg_file)])$mtime)
+  )/3600) 
+  
+  
 
-
-  # TODO(mcol): seems incorrect and breaks coverage
-  ## files$time <- files$time + timezone_offset
-  ## if (verbose && timezone_offset > 0)
-  ##   cat("\n   Corrected for time zone offset of", timezone_offset / 3600, "h...")
-
+  files$time <- files$time + timezone_offset
+  if (verbose && timezone_offset > 0)
+    cat("DONE\n   Corrected for time zone offset of", timezone_offset / 3600, "h...")
+  else cat("DONE")
+  
   # Determine a sensible upper time bound for the *last* record, instead of
   # using Inf (which would greedily assign every later TIFF file to it).
-  last_duration <- suppressWarnings(as.numeric(record_table$duration[nrow(record_table)]) + as.numeric(record_table$offset[nrow(record_table)]))
-  if (!is.finite(last_duration) || last_duration <= 0) {
-
-    # Duration info missing/invalid: fall back to the typical spacing
-    # between records as a best-effort estimate.
-    gaps <- diff(record_table$time)
-    last_duration <- if (length(gaps) > 0) stats::median(gaps) else 0
-  }
-  last_record_end <- record_table$time[nrow(record_table)] + last_duration
+  last_record_end <- record_table$end[nrow(record_table)]
 
   # Now assign the xsyg infos to the file table
   file_i <- 1
@@ -305,7 +300,7 @@ import_lexsyg_images <- function(
   # Drop them rather than letting them form a bogus aliquot '0' or being
   # mis-assigned to the last record.
   unmatched <- files$type == "unknown"
-  if (verbose) cat("DONE\n   Assigned", sum(!unmatched),"TIFF files to specific sequence steps. ")
+  if (verbose) cat("\n   Assigned", sum(!unmatched),"TIFF files to specific sequence steps. ")
 
   if (any(unmatched)) {
     if (verbose) cat(sum(unmatched), "TIFFs fall outside the XSYG time range and were excluded.\n")
