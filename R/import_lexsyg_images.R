@@ -252,7 +252,7 @@ import_lexsyg_images <- function(
                                                         format = "%Y%m%d%H%M%S")
   xsyg_SaveTime <- file.info(xsyg_file[length(xsyg_file)])$mtime
   
-  timezone_offset <- 3600*round(( as.numeric(endDate - xsyg_SaveTime)  )/3600) 
+  timezone_offset <- 900*round(( as.numeric(endDate) - as.numeric(xsyg_SaveTime)  )/900) #rounded to unit "quarter of an hour" to account for regions with time zone offsets different from full hours
   
   
 
