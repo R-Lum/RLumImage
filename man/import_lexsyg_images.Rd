@@ -8,10 +8,9 @@ import_lexsyg_images(
   xsyg_file,
   folder = NA,
   detector = "EMCCD",
+  timezone.correction = FALSE,
   verbose = TRUE,
-  print_sequence = TRUE,
-  city = NA,
-  country = NA
+  print_sequence = TRUE
 )
 }
 \arguments{
@@ -22,13 +21,19 @@ directory of the XSYG file is used.}
 
 \item{detector}{Short name of the detector in LexStudio 2 ("EMCCD" by default).}
 
+\item{timezone.correction}{Whether time-zone mismatches between XSYG file and TIFF files should be
+corrected (\code{FALSE} by default). If set to \code{TRUE}, it compares the creation
+date of the XSYG file and the last TIFF file to work out a correction so
+that the matching of TIFF files to XSYG records can occur despite possible
+time-zone differences between measurement location and analysis location.
+This is necessary for importing image data of some lexsyg research systems.
+However, since it relies on the file timestamps, this is fragile and may
+not work as expected.}
+
 \item{verbose}{Whether progress messages should be printed to the terminal.}
 
 \item{print_sequence}{Whether sequence information should be printed to the terminal (\code{TRUE}
 by default).}
-
-\item{city, country}{Location where the measurement was performed, used to determine the time
-zone of the image files.}
 }
 \value{
 Returns a nested list, structured as:
