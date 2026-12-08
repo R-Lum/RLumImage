@@ -70,7 +70,8 @@ Do not apply this function on already smoothed images at this would
 underestimate local signal noise and thus increase the likelihood of
 }
 \examples{
-file <- system.file("extdata/cw_osl_test_data/2026-10-27_MiniOSL-SAR-FB2A-pos68_2.tif", package = "RLumImage")
+file <- system.file("extdata/cw_osl_test_data/2026-10-27_MiniOSL-SAR-FB2A-pos68_2.tif",
+                    package = "RLumImage")
 cleaned <- remove_outliers(file, n.sigma = 20, window.mad = 5, plot = TRUE)
 
 }
