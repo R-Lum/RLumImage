@@ -45,19 +45,21 @@
 #' by default).
 #'
 #' @return
-#' Returns a nested list, structured as:
+#' Returns a list of `RLumImage.Sequence` objects, structured as:
 #'
 #' - `[[aliquot position]]`
-#' 	- `[[1]]`
+#' 	- `[[1]]`  (RLumImage.Sequence)
 #' 	   - position
-#' 	   - recordNumber
 #' 	   - recordType
-#' 	   - detectionInterval
 #' 	   - detectionWavelength
+#' 	   - maxMeasuredT
+#' 	   - imageStack (terra::SpatRaster, by default `NULL`)
 #' 	   - imageFiles (data.frame)
 #' 	       + file
 #' 	       + time
 #' 	       + channel
+#' 	   - rlumIndices (2-element vector)
+#' 	   - info (list)
 #' ...	...
 #'
 #'
@@ -92,6 +94,7 @@ import_lexsyg_images <- function(
   ## 2026-12-03, MSG: Changing final boundary from info$startDate + last_duration to info$endDate kept last few TIFFs from being excluded;
   ##                  updated time zone offset to allow for positive and negative corrections
   ## 2026-12-07, DM: Made time-zone correction optional, removed 'city' and 'country' arguments
+  ## 2026-12-09, DM: Revised structure of output objects and assign class 'RLumImage.Sequences' to them 
 
 
   ### --------------- Input checks ------------------
@@ -233,6 +236,7 @@ import_lexsyg_images <- function(
         # Build a overview of the records for this aliquot
         record_table <- rbind(record_table,
                               data.frame(recordNumber = no,
+                                         aliquotNumber = aliquot_no,
                                          time = start_time,
                                          end = as.POSIXct(info$endDate, format = "%Y%m%d%H%M%S"),
                                          type = record_type,
@@ -297,6 +301,7 @@ import_lexsyg_images <- function(
         files$wavelength[file_i] <- record_table$wavelength[i]
         files$interval[file_i] <- record_table$interval[i]
         files$recordNumber[file_i] <- record_table$recordNumber[i]
+        files$aliquotNumber[file_i] <- record_table$aliquotNumber[i]
         files$maxMeasuredT[file_i] <- record_table$maxMeasuredT[i]
       }
 
@@ -340,22 +345,34 @@ import_lexsyg_images <- function(
     # split by recordNumber
     records <- split(objA, objA$recordNumber, drop = TRUE)
 
+
     # convert to unnamed list of structured elements
     unname(lapply(records, function(objB) {
+      
+      # Index position in the related RLum.Analysis object
+      rlum_indices <- c(as.numeric(objB$aliquotNumber), as.numeric(objB$recordNumber))
+      
       list(
         position = unique(objB$position),
-        recordNumber = unique(objB$recordNumber),
         recordType = unique(objB$type),
-        detectionInterval = as.numeric(unique(objB$interval)), # Crashes if interval is not available
         detectionWavelength = unique(objB$wavelength),
         maxMeasuredT = unique(objB$maxMeasuredT),
-        imageFiles  = objB[ , !(names(objB) %in% c("position",
-                                                   "recordNumber",
-                                                   "type",
-                                                   "wavelength",
-                                                   "interval")), drop = FALSE])
+        
+        # Slot for the terra::spatRaster objects
+        imageStack = NULL,
+        
+        # Table of TIFF files associated to this record
+        imageFiles  = objB[ , names(objB) %in% c("file",
+                                                 "time",
+                                                 "channel"), drop = FALSE],
+        rlumIndices = rlum_indices,
+        info = lex[[rlum_indices[1]]][[rlum_indices[2]]]@info)
     }))
   })
+  
+  # Give all list elements a specific class
+  for (i in 1:length(image_seq))
+    class(image_seq[[i]]) <- "RLumImage.Sequence"
 
   if (verbose) {
     # in megabyte
@@ -364,7 +381,7 @@ import_lexsyg_images <- function(
                    image_seq_size, "MB large.\n\n")
   }
   if (print_sequence)
-    print_sequence(image_seq, print.friendly = TRUE, verbose = TRUE)
+    print_sequence(image_seq, print.friendly = TRUE, verbose = verbose)
 
   return(image_seq)
 }
