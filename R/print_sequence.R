@@ -1,8 +1,8 @@
 #' Extracts the sequence table of an imported imaging measurement
 #'
 #' @param obj
-#' A list as returned by [import_lexsyg_images], either for a single aliquot
-#' position or a list of such lists for multiple positions.
+#' A `RLumImage.Sequence` object or a list of `RLumImage.Sequence` objects as 
+#' returned by [import_lexsyg_images].
 #'
 #' @param print.friendly
 #' Whether a nicely formatted output should be produced (`FALSE` by default).
@@ -32,22 +32,34 @@ print_sequence <- function(
 ) {
 
   ## ToDo
+  ## - Add dose data and revise other information
   ## - Check for 'Processing' list entry and add to table
   ## - Check for 'ImageData' list entry and add to table
-
-  if (!is.list(obj)) stop("[print_sequence()] Input object must be of type list.")
+  ##
+  ## Changelog:
+  ## 2026-12-09, DM: Revised output table and input checks
 
   # Is input object a list of lists (multiple aliquots) or just a list (one aliquot selected)?
-  seq <- if (is.list(obj[[1]])) obj[[1]] else obj
+  if (is.list(obj) && inherits(obj[[1]], "RLumImage.Sequence")) {
+    is_list_of_sequences <- TRUE
+    seq <- obj[[1]]
+    
+  }else if(inherits(obj, "RLumImage.Sequence")){
+    is_list_of_sequences <- FALSE
+    seq <- obj
+    
+  }else{
+    stop("[print_sequence()] Input object must be of type RLumImage.Sequence or a list of type RLumImage.Sequence.")
+  }
 
   # Extract sequence data
   tab <- NULL
   for (rec in seq) {
+    
     # Build table
     row <- data.frame(files = nrow(rec$imageFiles),
                       recordType = rec$recordType,
                       wavelength = rec$detectionWavelength,
-                      interval = as.numeric(rec$detectionInterval),
                       maxMeasuredT = rec$maxMeasuredT)
 
     tab <- rbind(tab, row)
@@ -55,27 +67,22 @@ print_sequence <- function(
 
   if (!print.friendly) return(tab)
 
-  # Round
-  tab$interval <- round(tab$interval, digits)
-
-  # Nice emission wavelength column
-  na.ids <- is.na(tab$wavelength)
-  tab$wavelength[na.ids] <- ""
-  tab$wavelength[!na.ids] <- paste(tab$wavelength[!na.ids], "nm")
+  # Make nice columns
+  tab$wavelength[is.na(tab$wavelength)] <- ""
+  tab$maxMeasuredT[is.na(tab$maxMeasuredT)] <- ""
 
   # Provide a nice header
-  colnames(tab) <- c("Files", "Type", "Emission",  "Interval [sec]", "Maximum measured temperature [\u2103]") # \u2103 is ℃
+  colnames(tab) <- c("Files", "Type", "Emission [nm]",  "Max. temperature [\u2103]") # \u2103 is ℃
 
 
   if (verbose) {
     print(tab, right = FALSE)
     cat("Measurement sequence of position",  paste0(names(obj)[1], "."))
 
-    if (length(obj) > 1) {
-      cat(" It is assumed that the sequences for the other",
-          length(obj) - 1, "positions are identical.")
-    }
-  cat("\n")
+    if (is_list_of_sequences)
+      cat(" It is assumed that the sequences for the other", length(obj) - 1, "positions are identical.")
+    
+    cat("\n")
   }
 
   return(tab)
