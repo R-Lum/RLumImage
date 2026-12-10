@@ -4,15 +4,9 @@
 #' A `RLumImage.Sequence` object or a list of `RLumImage.Sequence` objects as 
 #' returned by [import_lexsyg_images].
 #'
-#' @param print.friendly
-#' Whether a nicely formatted output should be produced (`FALSE` by default).
-#'
-#' @param digits
-#' Number of digits used when rounding. It is ignored if `print.friendly` is
-#' `FALSE`.
-#'
 #' @param verbose
-#' Whether progress messages should be printed to the terminal.
+#' Whether a formatted table should be printed to the terminal (`TRUE` 
+#' by default).
 #'
 #' @return
 #' A data frame with one row per measurement record and columns `files`,
@@ -26,15 +20,16 @@
 #' @export
 print_sequence <- function(
   obj,
-  print.friendly = FALSE,
-  digits = 2,
+  tiff.numbers = FALSE,
+  image.numbers = FALSE,
+  image.memory = FALSE,
   verbose = TRUE
 ) {
 
   ## ToDo
   ## - Add dose data and revise other information
   ## - Check for 'Processing' list entry and add to table
-  ## - Check for 'ImageData' list entry and add to table
+  ## - Add argument to print user-defined @info values
   ##
   ## Changelog:
   ## 2026-12-09, DM: Revised output table and input checks
@@ -56,34 +51,53 @@ print_sequence <- function(
   tab <- NULL
   for (rec in seq) {
     
-    # Build table
-    row <- data.frame(files = nrow(rec$imageFiles),
-                      recordType = rec$recordType,
+    # Build table with default columns
+    row <- data.frame(recordType = rec$recordType,
                       wavelength = rec$detectionWavelength,
                       maxMeasuredT = rec$maxMeasuredT)
+    
+    # Optional columns
+    if (tiff.numbers) 
+      row$files <- nrow(rec$imageFiles)
+    
+    if (image.numbers)
+      row$layers <- ifelse(is.null(rec$imageStack), NA, terra::nlyr(rec$imageStack))
+    
+    if (image.memory)
+      row$size <- ifelse(is.null(rec$imageStack), NA, terra::mem_info(rec$imageStack, print = FALSE)[1] * 1024)
 
     tab <- rbind(tab, row)
   }
 
-  if (!print.friendly) return(tab)
-
-  # Make nice columns
-  tab$wavelength[is.na(tab$wavelength)] <- ""
-  tab$maxMeasuredT[is.na(tab$maxMeasuredT)] <- ""
-
-  # Provide a nice header
-  colnames(tab) <- c("Files", "Type", "Emission [nm]",  "Max. temperature [\u2103]") # \u2103 is ℃
-
-
-  if (verbose) {
-    print(tab, right = FALSE)
-    cat("Measurement sequence of position",  paste0(names(obj)[1], "."))
-
-    if (is_list_of_sequences)
-      cat(" It is assumed that the sequences for the other", length(obj) - 1, "positions are identical.")
-    
-    cat("\n")
+  if (is.null(tab)) {
+    ifelse(verbose, cat("No records found.\n"), warning("[print_sequence] No records found."))
+    return(NULL)
   }
+  
+  if (!verbose) return(tab)
 
-  return(tab)
+  ### Prepare table for console output
+  nice_tab <- tab
+  
+  # Make nice columns
+  nice_tab$wavelength[is.na(tab$wavelength)] <- "-"
+  nice_tab$maxMeasuredT[is.na(tab$maxMeasuredT)] <- "-"
+  if (image.numbers) nice_tab$layers[is.na(tab$layers)] <- "-"
+  if (image.memory) nice_tab$size[is.na(tab$size)] <- "-"
+
+  # Build a nice header
+  header <- c("Type", "Emission [nm]",  "Temperature max. [°C]") # \u2103 is ℃
+  if (tiff.numbers) header <- c(header, "TIFF files")
+  if (image.numbers) header <- c(header, "Image layers")
+  if (image.memory) header <- c(header, "Memory needed [Mb]")
+  colnames(nice_tab) <- header
+  
+  print(nice_tab, right = FALSE)
+
+  cat("Measurement sequence of position",  paste0(names(obj)[1], "."))
+  if (is_list_of_sequences)
+    cat(" It is assumed that the sequences for the other", length(obj) - 1, "positions are identical.")
+  cat("\n")
+
+  invisible(tab)
 }
