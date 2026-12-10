@@ -17,7 +17,7 @@
 #' needs to be reworked once LexStudio is updated for better image recording.
 #' Also, this structure should be switched to XLUM format.
 #'
-#' @param xsyg_file
+#' @param xsyg.file
 #' Path to the lexsyg XSYG file of the measured sequence.
 #'
 #' @param folder
@@ -40,7 +40,7 @@
 #' @param verbose
 #' Whether progress messages should be printed to the terminal.
 #'
-#' @param print_sequence
+#' @param print.sequence
 #' Whether sequence information should be printed to the terminal (`TRUE`
 #' by default).
 #'
@@ -68,12 +68,12 @@
 #'
 #' @export
 import_lexsyg_images <- function(
-  xsyg_file,
+  xsyg.file,
   folder = NA,
   detector = "EMCCD",
   timezone.correction = FALSE,
   verbose = TRUE,
-  print_sequence = TRUE
+  print.sequence = TRUE
 ) {
 
   ## ToDo
@@ -100,11 +100,12 @@ import_lexsyg_images <- function(
   ### --------------- Input checks ------------------
 
   if (verbose)
-    cat(xsyg_file, "\n")
-  if (!all(file.exists(xsyg_file)))
+    cat("Import sequence from:\n", xsyg.file, "\n")
+  
+  if (!all(file.exists(xsyg.file)))
     stop("[import_lexsyg_images()] XSYG file does not exist.")
 
-  if (is.na(folder)) folder <- dirname(xsyg_file)
+  if (is.na(folder)) folder <- dirname(xsyg.file)
 
   # Find all .tif or .tiff files
   tif_files <- list.files(folder, pattern = "\\.tif(f)?$", full.names = TRUE)
@@ -158,17 +159,17 @@ import_lexsyg_images <- function(
   if (verbose) cat("#2 Read XSYG file and get sequence data ...")
 
   # Read lexsyg data
-  if (length(xsyg_file) > 1) {
+  if (length(xsyg.file) > 1) {
     #sort by time
-    xsyg_file <- xsyg_file[order(file.info(xsyg_file)$mtime)]
+    xsyg.file <- xsyg.file[order(file.info(xsyg.file)$mtime)]
   }
 
-  lex <- unlist(lapply(xsyg_file, Luminescence::read_XSYG2R,
+  lex <- unlist(lapply(xsyg.file, Luminescence::read_XSYG2R,
                        fastForward = TRUE,
                        verbose = FALSE,
                        txtProgressBar = FALSE))
 
-  if (length(xsyg_file) > 1) {
+  if (length(xsyg.file) > 1) {
     lex <- list(merge_RLum(lex))
   }
 
@@ -269,7 +270,7 @@ import_lexsyg_images <- function(
     last_lex <- lex[[length(lex)]]
     endDate <- strptime(last_lex@records[[length(last_lex@records)]]@info[["endDate"]],
                         format = "%Y%m%d%H%M%S")
-    xsyg_SaveTime <- file.info(xsyg_file[length(xsyg_file)])$mtime
+    xsyg_SaveTime <- file.info(xsyg.file[length(xsyg.file)])$mtime
 
     # rounded to unit "quarter of an hour" to account for regions with time zone offsets different from full hours
     timezone_offset <- 900 * round((as.numeric(endDate) - as.numeric(xsyg_SaveTime)) / 900)
@@ -337,10 +338,10 @@ import_lexsyg_images <- function(
   if (verbose) cat("#4 Build R list object ...")
 
   # Now split the long table into aliquots ...
-  image_seq <- split(files, files$position, drop = TRUE)
+  seq <- split(files, files$position, drop = TRUE)
 
   # ... and structure further
-  image_seq <- lapply(image_seq, function(objA) {
+  seq <- lapply(seq, function(objA) {
 
     # split by recordNumber
     records <- split(objA, objA$recordNumber, drop = TRUE)
@@ -371,17 +372,17 @@ import_lexsyg_images <- function(
   })
   
   # Give all list elements a specific class
-  for (i in 1:length(image_seq))
-    class(image_seq[[i]]) <- "RLumImage.Sequence"
+  for (i in 1:length(seq))
+    class(seq[[i]]) <- "RLumImage.Sequence"
 
   if (verbose) {
     # in megabyte
-    image_seq_size <- round(object.size(image_seq) / 1014^2, 2)
+    image_seq_size <- round(object.size(seq) / 1014^2, 2)
     cat("DONE\n   Created image sequence object which is",
                    image_seq_size, "MB large.\n\n")
   }
-  if (print_sequence)
-    print_sequence(image_seq, print.friendly = TRUE, verbose = verbose)
+  
+  if (print.sequence)print_sequence(seq, tiff.numbers = TRUE, verbose = TRUE)
 
-  return(image_seq)
+  return(seq)
 }
