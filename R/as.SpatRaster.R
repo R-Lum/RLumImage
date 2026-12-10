@@ -2,8 +2,8 @@
 #'
 #' @param obj
 #' A `SpatRaster` or an object coercible to one, i.e. a file path, a matrix,
-#' a 3-dimensional array, a numeric vector (of length 4 at least), or a nested
-#' list as returned by [import_lexsyg_images].
+#' a 3-dimensional array, a numeric vector (of length 4 at least), or a list
+#' element (i.e. record) of `RLumImage.Sequence-class` type object.
 #'
 #' @param noflip
 #' Whether no coordinate system transformation should happen (`TRUE` by
@@ -17,7 +17,7 @@
 #' Whether progress messages should be printed to the terminal.
 #'
 #' @return
-#' A `SpatRaster` object.
+#' A `terra::SpatRaster` object.
 #'
 #' @examples
 #' file <- system.file("extdata/sandworm_rf_median.tif", package = "RLumImage")
@@ -32,21 +32,37 @@ as.SpatRaster <- function(
 ) {
 
   ## ToDo:
-  ## - Accept also Luminescence::RLumImage objects
   ## - Accept also XLUM files
   ## - Accept also a list of spatRaster, arrays or tif files
+  ##
+  ## Changelog:
+  ## 2026-11-05, MC: Migrated from LumImage 
+  ## 2026-12-10, DM: Added $imageStack coercing and test if input object is RLumImage.Sequence
 
   # Object is already a SpatRaster object
   if (inherits(obj, "SpatRaster")) return(obj)
+  
+  if (inherits(obj, "RLumImage.Sequence"))
+    stop("[as.SpatRaster()]: Please select a specific record in the sequence.")
 
   # import_lexsyg_images() returns a sequence list. Do also accept this
   if (inherits(obj, "list")) {
 
-    if ("imageFiles" %in% names(obj)) {
+    if ("imageStack" %in% names(obj) && inherits(obj$imageStack, "SpatRaster")){
+      return(obj$imageStack)
+      
+    } else if ("imageFiles" %in% names(obj)) {
       obj <- obj$imageFiles$file
+      
     }else{
-      stop("[as.SpatRaster()]: Input list does not contain path to image file.")
+      stop("[as.SpatRaster()]: Input list does not contain a spatRaster object or an image file path.")
     }
+    
+    # if ("imageFiles" %in% names(obj)) {
+    #   obj <- obj$imageFiles$file
+    # }else{
+    #   stop("[as.SpatRaster()]: Input list does not contain path to image file.")
+    # }
   }
 
   # Object is a matrix or an array
