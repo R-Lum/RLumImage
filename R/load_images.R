@@ -1,18 +1,43 @@
 #' Loads selected images of a sequence object into system memory
-#' 
-#' The images to be loaded can be filtered by defining allowed values of record
-#' parameters (single value or character).
-#' 
-#' 
 #'
+#' @description
+#' Reads the image files of the selected records of an `RLumImage.Sequence`
+#' object and stores them as `terra::SpatRaster` objects in the `imageStack`
+#' element of the respective record. Importing a sequence with
+#' [import_lexsyg_images] only collects the file names, so this step is required
+#' before the image data can be viewed or processed.
 #'
-#' @param seq 
-#' @param position 
-#' @param recordType 
-#' @param detectionWavelength 
-#' @param maxMeasuredT 
-#' @param overwrite 
-#' 
+#' Processing large image sequences can exceed the available system memory.
+#' Therefore, only the records needed for the next analysis step should be
+#' loaded, and their image stacks should be released again with [unload_images]
+#' as soon as they are no longer needed.
+#'
+#' @param seq
+#' A list of `RLumImage.Sequence` objects as returned by
+#' [import_lexsyg_images].
+#'
+#' @param position
+#' Allowed values of the record parameter `position`. `NULL` (default) means no
+#' filtering. Records with other values are not loaded.
+#'
+#' @param recordType
+#' Allowed values of the record parameter `recordType`. `NULL` (default) means
+#' no filtering.
+#'
+#' @param detectionWavelength
+#' Allowed values of the record parameter `detectionWavelength`. `NULL`
+#' (default) means no filtering.
+#'
+#' @param maxMeasuredT
+#' Allowed values of the record parameter `maxMeasuredT`. `NULL` (default) means
+#' no filtering.
+#'
+#' @param overwrite
+#' Whether image stacks that are already loaded should be read from disc again
+#' (`FALSE` by default). If `FALSE`, such records are skipped, which makes it
+#' possible to resume a partly loaded sequence without reading the same files
+#' twice.
+#'
 #' @param verbose
 #' Whether progress messages should be printed to the terminal.
 #'
@@ -20,8 +45,25 @@
 #' Whether sequence information should be printed to the terminal (`TRUE`
 #' by default).
 #'
+#' @return
+#' A copy of `seq` in which the `imageStack` element of all selected records
+#' holds a `terra::SpatRaster` object with one layer per image file. Records that
+#' were not selected, or that already contained an image stack and were skipped,
+#' are returned unchanged.
+#'
+#' @seealso
+#' [unload_images()], [process_sequence()], [print_sequence()],
+#' [as.SpatRaster()]
+#'
 #' @examples
-#' # TODO
+#' \dontrun{
+#' xsyg <- system.file("extdata/cw_osl_test_data/2026-10-27_MiniOSL-SAR-FB2A-pos68.xsyg",
+#'                     package = "RLumImage")
+#' seq <- import_lexsyg_images(xsyg, print.sequence = FALSE)
+#'
+#' # Load only the OSL records of aliquot position 68
+#' seq <- load_images(seq, position = 68, recordType = "OSL")
+#' }
 #'
 #' @export
 load_images <- function(
@@ -53,25 +95,15 @@ load_images <- function(
       record <- seq[[i]][[j]]
       
       # Skip list entry if it is not a proper record object
-      if (!all(c("position", "recordType", "detectionWavelength", 
-                 "maxMeasuredT", "imageFiles", "imageStack")  %in% names(record))) 
+      if (!.is_record(record)) 
         next
       
       n_total <- n_total + 1
       
       # Load the image UNLESS a filter is defined and the record parameter
       # does not match the filter requirements
-      load_it <- TRUE
-      
-      # Apply filters
-      if (!is.null(position) &! record$position %in% position) 
-        load_it <- FALSE
-      if (!is.null(recordType) &! record$recordType %in% recordType) 
-        load_it <- FALSE
-      if (!is.null(detectionWavelength) &! record$detectionWavelength %in% detectionWavelength) 
-        load_it <- FALSE
-      if (!is.null(maxMeasuredT) &! record$maxMeasuredT %in% maxMeasuredT) 
-        load_it <- FALSE
+      load_it <- .matches_filter(record, position, recordType, detectionWavelength,
+                                 maxMeasuredT)
       
       # Check if already a image stack is loaded
       if (load_it && inherits(record$imageStack, "SpatRaster")) {

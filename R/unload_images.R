@@ -1,15 +1,36 @@
 #' Erases selected images of a sequence object from system memory
-#' 
-#' The images to be unloaded can be filtered by defining allowed values of record
-#' parameters (single value or character).
-#' 
 #'
-#' @param seq 
-#' @param position 
-#' @param recordType 
-#' @param detectionWavelength 
-#' @param maxMeasuredT 
-#' 
+#' @description
+#' Removes the `terra::SpatRaster` objects from the `imageStack` element of the
+#' selected records of an `RLumImage.Sequence` object and calls the garbage
+#' collector so that the memory occupied by the image data is released. The
+#' records themselves, including their metadata and the list of image files,
+#' remain part of the object, so the images can be loaded again at any time with
+#' [load_images].
+#'
+#' This is the counterpart of [load_images]. It is useful when only part of a
+#' sequence is analysed at a time, or before processing very large image stacks.
+#'
+#' @param seq
+#' A list of `RLumImage.Sequence` objects as returned by
+#' [import_lexsyg_images].
+#'
+#' @param position
+#' Allowed values of the record parameter `position`. `NULL` (default) means no
+#' filtering. Records with other values are not unloaded.
+#'
+#' @param recordType
+#' Allowed values of the record parameter `recordType`. `NULL` (default) means
+#' no filtering.
+#'
+#' @param detectionWavelength
+#' Allowed values of the record parameter `detectionWavelength`. `NULL`
+#' (default) means no filtering.
+#'
+#' @param maxMeasuredT
+#' Allowed values of the record parameter `maxMeasuredT`. `NULL` (default) means
+#' no filtering.
+#'
 #' @param verbose
 #' Whether progress messages should be printed to the terminal.
 #'
@@ -17,8 +38,24 @@
 #' Whether sequence information should be printed to the terminal (`TRUE`
 #' by default).
 #'
+#' @return
+#' A copy of `seq` in which the `imageStack` element of all selected records is
+#' `NULL`. Records that were not selected, or that did not contain an image stack
+#' anyway, are returned unchanged.
+#'
+#' @seealso
+#' [load_images()], [process_sequence()], [print_sequence()]
+#'
 #' @examples
-#' # TODO
+#' \dontrun{
+#' xsyg <- system.file("extdata/cw_osl_test_data/2026-10-27_MiniOSL-SAR-FB2A-pos68.xsyg",
+#'                     package = "RLumImage")
+#' seq <- import_lexsyg_images(xsyg, print.sequence = FALSE)
+#' seq <- load_images(seq, recordType = "OSL")
+#'
+#' # Free the memory of the loaded image stacks
+#' seq <- unload_images(seq, recordType = "OSL")
+#' }
 #'
 #' @export
 unload_images <- function(
@@ -53,8 +90,7 @@ unload_images <- function(
       record <- seq[[i]][[j]]
       
       # Skip list entry if it is not a proper record object
-      if (!all(c("position", "recordType", "detectionWavelength", 
-                 "maxMeasuredT", "imageFiles", "imageStack")  %in% names(record))) 
+      if (!.is_record(record)) 
         next
       
       n_total <- n_total + 1
@@ -64,17 +100,8 @@ unload_images <- function(
       
       # Unload the image UNLESS a filter is defined and the record parameter
       # does not match the filter requirements
-      unload_it <- TRUE
-      
-      # Apply filters
-      if (!is.null(position) &! record$position %in% position) 
-        unload_it <- FALSE
-      if (!is.null(recordType) &! record$recordType %in% recordType) 
-        unload_it <- FALSE
-      if (!is.null(detectionWavelength) &! record$detectionWavelength %in% detectionWavelength) 
-        unload_it <- FALSE
-      if (!is.null(maxMeasuredT) &! record$maxMeasuredT %in% maxMeasuredT) 
-        unload_it <- FALSE
+      unload_it <- .matches_filter(record, position, recordType, detectionWavelength,
+                                   maxMeasuredT)
 
       # Load image file using terra::rast()
       if (unload_it) {
