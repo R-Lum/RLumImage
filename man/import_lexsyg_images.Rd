@@ -5,16 +5,16 @@
 \title{Searches for TIFF files and assigns them to XSYG sequence data}
 \usage{
 import_lexsyg_images(
-  xsyg_file,
+  xsyg.file,
   folder = NA,
   detector = "EMCCD",
   timezone.correction = FALSE,
   verbose = TRUE,
-  print_sequence = TRUE
+  print.sequence = TRUE
 )
 }
 \arguments{
-\item{xsyg_file}{Path to the lexsyg XSYG file of the measured sequence.}
+\item{xsyg.file}{Path to the lexsyg XSYG file of the measured sequence.}
 
 \item{folder}{Path to the folder where the TIFF files are stored. By default, the
 directory of the XSYG file is used.}
@@ -32,28 +32,30 @@ not work as expected.}
 
 \item{verbose}{Whether progress messages should be printed to the terminal.}
 
-\item{print_sequence}{Whether sequence information should be printed to the terminal (\code{TRUE}
+\item{print.sequence}{Whether sequence information should be printed to the terminal (\code{TRUE}
 by default).}
 }
 \value{
-Returns a nested list, structured as:
+Returns a list of \code{RLumImage.Sequence} objects, structured as:
 \itemize{
 \item \verb{[[aliquot position]]}
 \itemize{
-\item \verb{[[1]]}
+\item \verb{[[1]]}  (RLumImage.Sequence)
 \itemize{
 \item position
-\item recordNumber
 \item recordType
-\item detectionInterval
 \item detectionWavelength
+\item maxMeasuredT
+\item imageStack (terra::SpatRaster, by default \code{NULL})
 \item imageFiles (data.frame)
 \itemize{
 \item file
 \item time
 \item channel
-...	...
 }
+\item rlumIndices (2-element vector)
+\item info (list)
+...	...
 }
 }
 }
