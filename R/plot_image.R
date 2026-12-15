@@ -21,7 +21,7 @@
 #' a range is estimated via [get_signal_range].
 #'
 #' @param color.scale
-#' Currently without effect; reserved for future use.
+#' Option to add a color scale accepting named R colours and hexadecimal colour codes.
 #'
 #' @param wavelength
 #' Wavelength (nm) used to generate the colour ramp via [wavelength_to_rgb].
@@ -78,6 +78,8 @@
 #' @examples
 #' file <- system.file("extdata/sandworm_rf_median.tif", package = "RLumImage")
 #' plot_image(file)
+#' 
+#' plot_image(file, log.scale = TRUE, color.scale = c("steelblue","aquamarine3","orange"))
 #'
 #' @export
 plot_image <- function(
@@ -85,7 +87,7 @@ plot_image <- function(
     title = NA,
     label = NA,
     range = NA,
-    color.scale = NA, # Without effect yet
+    color.scale = NA,
     wavelength = NA,
     legend = TRUE, # Valid only for single layer images
     axes = TRUE, # Valid only for single layer images
@@ -104,7 +106,7 @@ plot_image <- function(
   ## 2026-08-14, DM, Claude Sonnet 5: Added 'rois', 'classes' and 'show.numbers' arguments to draw
   ##   ROI circle overlays (moved over from select_grains()'s renderPlot()).
   ## 2026-09-09, DM: Updated ROI overlay plotting to support new ROI object structure and not-circular ROIs
-  ## 2026-12-15, MSG, ChatGPT: Added 'log.scale' argument for logarithmic 
+  ## 2026-12-15, MSG, ChatGPT: Added 'log.scale' argument for logarithmic scale and 'color.scale' functionality
   
   ## ToDos:
   ## - Add 'color.scale'. Consider to remove 'wavelength' and handle color.scale
@@ -165,7 +167,8 @@ plot_image <- function(
       stop("[plot_image()] Logarithmic scaling requires 0 < range[1] < range[2]")
   }
   
-  # Create custom color ramp
+  # Create wavelength-based or user-defined colour ramp
+  if (length(color.scale) == 1L && is.na(color.scale)) {
   col_gradient <- sapply(
     seq(0, 1, length.out = 64),
     wavelength_to_rgb,
@@ -177,6 +180,24 @@ plot_image <- function(
     col_gradient,
     bias = 1.8)(64)
   
+  } else {
+    
+    if (!is.character(color.scale) ||
+        length(color.scale) < 2L || anyNA(color.scale))
+      stop("[plot_image()] 'color.scale' must contain at least two valid R colours")
+    
+    tryCatch(
+      grDevices::col2rgb(color.scale),
+      error = function(e)
+        stop("[plot_image()] Invalid colour in 'color.scale': ",
+             conditionMessage(e), call. = FALSE)
+    )
+    
+    # Interpolate custom colours evenly across the intensity scale
+    custom_cols <- grDevices::colorRampPalette(color.scale)(64)
+    
+    if (contains.outlier) custom_cols[64] <- "white"
+  }
   
   # Clamp the raster (cutting values outside the contrast range)
   # BUT WHY? The range value can be assigned directly. However, then all values
