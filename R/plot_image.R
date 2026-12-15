@@ -99,7 +99,8 @@ plot_image <- function(
     roi.ids = FALSE,
     roi.cex = 1.1,
     classes = NULL,
-    log.scale = FALSE
+    log.scale = FALSE,
+    label.col="white"
 ) {
   
   ## ------ Changelog ------
@@ -287,7 +288,7 @@ plot_image <- function(
     terra::text(
       x = x_pos, y = y_pos,
       labels = label,
-      col = "white", cex = 0.8, font = 2,   # font=2 is bold
+      col = label.col, cex = 0.8, font = 2,   # font=2 is bold
       adj = c(0, 0))                        # left-bottom aligned
   }
   
