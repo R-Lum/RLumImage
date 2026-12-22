@@ -27,6 +27,14 @@
 #' colours, e.g. `c(Quartz = "yellow", Other = "magenta")`. Used for the class
 #' selector, the ROI overlay in [plot_image] and the colour swatches in the ROI
 #' table. Defaults to five preset mineral classes.
+#' 
+#' #'#' @param log.scale
+#' Logical. Whether the intensity colour scale should be logarithmic
+#' (base 10). If `FALSE` (default), a linear colour scale is used. Passed on to plot_image(). 
+#' 
+#' #' @param color.scale
+#' Option to add a color scale accepting named R colours and hexadecimal colour codes. 
+#' Passed on to plot_image(). 
 #'
 #' @param verbose
 #' Whether progress messages should be printed to the terminal.
@@ -53,12 +61,15 @@ select_grains <- function(
   obj,
   rois = list(),
   classes = NULL,
+  log.scale=FALSE,
+  color.scale=NA,
   verbose = TRUE
 ) {
 
   ## ------ Changelog ------
   ## 2026-09-14, DM: Reworked to store ROIs in the set_roi() list structure
   ##   instead of a flat data.frame; removed the CSV export option.
+  ## 2026-12-15, MSG: Added scale options for plot_image()
 
   ## ToDo's
   ## - Is it possible to start the app in fullscreen automatically in RStudio?
@@ -356,7 +367,9 @@ select_grains <- function(
                  contains.outlier = FALSE,
                  rois             = roi_obj,
                  classes          = classes,
-                 roi.ids          = input$show_labels)
+                 roi.ids          = input$show_labels,
+                 log.scale        = log.scale,
+                 color.scale      = color.scale)
     })
 
 
